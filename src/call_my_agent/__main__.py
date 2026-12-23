@@ -16,7 +16,13 @@ from argparse import RawTextHelpFormatter
 from pathlib import Path
 from typing import Any, Callable, Dict
 
-from .docker import run_agent, to_dockerfile, get_mount_paths
+from .docker import (
+    DEFAULT_HARNESS,
+    HARNESSES,
+    get_mount_paths,
+    run_agent,
+    to_dockerfile,
+)
 from . import log
 
 ###########
@@ -41,6 +47,7 @@ def run_cmd(args: argparse.Namespace) -> None:
         no_cache=args.no_cache,
         uid=args.uid,
         gid=args.gid,
+        harness=args.harness,
         agent_args=args.agent_args,
         ports=args.ports,
     )
@@ -84,6 +91,12 @@ def main() -> None:
         type=int,
         default=os.getgid(),
         help="Group ID to use inside the locally built Docker image",
+    )
+    parent_parser.add_argument(
+        "--harness",
+        choices=HARNESSES,
+        default=DEFAULT_HARNESS,
+        help="Coding agent harness to launch (default: opencode)",
     )
     parent_parser.add_argument(
         "--agent-args",

@@ -26,6 +26,19 @@ gh actions-lock
 CI verifies it with `gh actions-lock --verify`; offline coverage can be checked
 with `gh actions-lock --verify-local`.
 
+## Agent harnesses
+
+The default harness is OpenCode. Pi is also installed in the image and can be
+selected with `--harness pi`:
+
+```bash
+uv run call-my-agent --harness pi
+```
+
+OpenCode configuration is mounted from `~/.config/opencode` and
+`~/.local/share/opencode`; Pi configuration is mounted from `~/.pi` (its
+default agent directory). Only the selected harness's directories are mounted.
+
 ## Docker image
 
 `.github/workflows/publish-image.yml` publishes a multi-arch (`amd64` and
@@ -65,6 +78,20 @@ docker run --rm -it \
 This starts the same tmux layout as the CLI: OpenCode in the top pane and a
 shell in the bottom pane. Add more `--mount` options (for example your SSH keys
 or `~/.config/gh`) if the agent needs them.
+
+To launch Pi instead, set `CALL_MY_AGENT_HARNESS=pi` and mount your Pi agent
+directory:
+
+```bash
+mkdir -p "$HOME/.pi"
+docker run --rm -it \
+  --env TERM \
+  --env CALL_MY_AGENT_HARNESS=pi \
+  --mount "type=bind,src=$PWD,dst=/home/linuxbrew/$PROJECT" \
+  --mount "type=bind,src=$HOME/.pi,dst=/home/linuxbrew/.pi" \
+  --workdir "/home/linuxbrew/$PROJECT" \
+  ghcr.io/kraktus/call-my-agent:latest
+```
 
 Arguments are run as a shell command inside the container, so a one-off command
 can be used instead of starting tmux:

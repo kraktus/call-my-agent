@@ -61,13 +61,12 @@ jobs:
           file: Dockerfile
           platforms: ${{ matrix.platform }}
           pull: true
+          no-cache: true
           provenance: false
           outputs: >-
             type=image,name=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-          cache-from: type=gha,scope=${{ matrix.platform }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.platform }}
 
       - name: Export digest
         run: |
