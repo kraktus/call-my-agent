@@ -21,8 +21,12 @@ from . import REPO_DIR, log, HOME
 # Constants
 LOCAL_IMAGE_NAME = "call-my-agent"
 PUBLISHED_IMAGE_NAME = "ghcr.io/kraktus/call-my-agent:latest"
-OPENCODE_CONFIG_DIR = ".config/opencode/"
-OPENCODE_SHARE_DIR = ".local/share/opencode"
+DEFAULT_HARNESS = "opencode"
+HARNESS_MOUNT_PATHS = {
+    "opencode": [".config/opencode", ".local/share/opencode"],
+    "pi": [".pi"],
+}
+HARNESSES = tuple(HARNESS_MOUNT_PATHS)
 
 CONTAINER_HOME = Path("/home/linuxbrew")
 BREW_CACHE_DIR = CONTAINER_HOME / ".cache" / "Homebrew"
@@ -74,11 +78,14 @@ class MountPath:
 #############
 
 
-def get_mount_paths() -> list[MountPath]:
-    return [
-        MountPath.from_home_path(x)
-        for x in [".config/opencode", ".local/share/opencode"]
-    ]
+def get_mount_paths(harness: str | None = None) -> list[MountPath]:
+    if harness is not None:
+        if harness not in HARNESS_MOUNT_PATHS:
+            raise ValueError(f"Unsupported harness: {harness}")
+        paths = HARNESS_MOUNT_PATHS[harness]
+    else:
+        paths = list(dict.fromkeys(chain.from_iterable(HARNESS_MOUNT_PATHS.values())))
+    return [MountPath.from_home_path(x) for x in paths]
 
 
 def join_but_not_last(lst: list[str], sep: str) -> str:
@@ -136,9 +143,9 @@ FROM homebrew/brew:latest
     RUN {join_but_not_last([p.make_dir() for p in dirs_to_mount], " && ")}
 
     COPY assets/agent-entrypoint.sh {CONTAINER_HOME}/agent-entrypoint.sh
-    COPY assets/opencode-tmux.sh {CONTAINER_HOME}/opencode-tmux.sh
+    COPY assets/agent-tmux.sh {CONTAINER_HOME}/agent-tmux.sh
     USER root
-    RUN chmod +x {CONTAINER_HOME}/agent-entrypoint.sh {CONTAINER_HOME}/opencode-tmux.sh
+    RUN chmod +x {CONTAINER_HOME}/agent-entrypoint.sh {CONTAINER_HOME}/agent-tmux.sh
     # Switch the default shell of the linuxbrew user to zsh
     RUN echo /home/linuxbrew/.linuxbrew/bin/zsh >> /etc/shells && usermod -s /home/linuxbrew/.linuxbrew/bin/zsh linuxbrew
     COPY assets/zshrc {CONTAINER_HOME}/.zshrc
@@ -148,7 +155,7 @@ FROM homebrew/brew:latest
     RUN git clone --depth 1 {SCRIPTS_REPO_URL} {SCRIPTS_CONTAINER_DIR}
 
     ENTRYPOINT ["{CONTAINER_HOME}/agent-entrypoint.sh"]
-    CMD ["{CONTAINER_HOME}/opencode-tmux.sh"]
+    CMD ["{CONTAINER_HOME}/agent-tmux.sh"]
     """
 
 
@@ -240,12 +247,18 @@ def run_container(
     workdir: Path,
     agent_args: list[str],
     image: str,
+    harness: str = DEFAULT_HARNESS,
     ports: list[int] | None = None,
 ) -> None:
     container_name = f"call-my-agent-{random_string(5)}"
     binds_args = list(chain.from_iterable(bind.to_docker_arg() for bind in binds))
     publish_args = port_args(ports or [])
-    env_args = ["--env", f"TERM={os.environ['TERM']}"] if "TERM" in os.environ else []
+    env_args = [
+        "--env",
+        f"CALL_MY_AGENT_HARNESS={harness}",
+    ]
+    if "TERM" in os.environ:
+        env_args.extend(["--env", f"TERM={os.environ['TERM']}"])
     run(
         [
             "docker",
@@ -272,12 +285,15 @@ def run_agent(
     uid: int,
     gid: int,
     agent_args: list[str] | None,
+    harness: str = DEFAULT_HARNESS,
     local: bool = False,
     rebuild: bool = False,
     no_cache: bool = False,
     ports: list[int] | None = None,
 ):
-    mount_paths = get_mount_paths()
+    if harness not in HARNESS_MOUNT_PATHS:
+        raise ValueError(f"Unsupported harness: {harness}")
+    mount_paths = get_mount_paths(harness)
     if agent_args is None:
         agent_args = []
 
@@ -287,7 +303,7 @@ def run_agent(
             build_image(
                 uid=uid,
                 gid=gid,
-                dockerfile=to_dockerfile(mount_paths, uid=uid, gid=gid),
+                dockerfile=to_dockerfile(get_mount_paths(), uid=uid, gid=gid),
                 no_cache=no_cache,
                 refresh=rebuild,
             )
@@ -319,5 +335,6 @@ def run_agent(
         workdir=container_workdir(cwd),
         agent_args=agent_args,
         image=image,
+        harness=harness,
         ports=ports,
     )
